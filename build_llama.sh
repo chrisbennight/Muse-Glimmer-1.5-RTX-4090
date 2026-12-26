@@ -67,20 +67,14 @@ if [ "$USE_DOCKER" = 1 ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq && apt-get install -y -qq cmake git build-essential >/dev/null
     git config --global --add safe.directory /work/src
-    cmake -S . -B /work/build \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_CXX_FLAGS="-O3 -march=native" \
-      -DGGML_CUDA=ON -DGGML_NATIVE=ON \
-      -DGGML_CUDA_FA_QUANTS="f16-f16;bf16-bf16;q4_0-q4_0;q8_0-q8_0;q4_1-q4_1" \
-      -DCMAKE_CUDA_ARCHITECTURES="'"$CUDA_ARCH"'" \
-      -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
+    cmake -S . -B /work/build "$@"
     cmake --build /work/build -j"$(nproc)" --target llama-server llama-bench
     cp -f /work/build/bin/llama-server /work/build/bin/llama-bench /work/bin/
     for lib in libcudart libcublas libcublasLt; do
       cp -Pf /usr/local/cuda/lib64/$lib.so* /work/lib/
     done
     chown -R '"$(id -u):$(id -g)"' /work
-  '
+  ' bash "${CMAKE_ARGS[@]}"
 else
   echo "Building natively with $(nvcc --version | tail -n 1) for sm_${CUDA_ARCH}..."
   cmake -S llama.cpp/src -B llama.cpp/build "${CMAKE_ARGS[@]}"

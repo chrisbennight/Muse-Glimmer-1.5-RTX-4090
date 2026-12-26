@@ -89,10 +89,11 @@ Use Linux amd64 with an x86-64-v3 CPU, an RTX 4090 and the NVIDIA Container Tool
 Each successful main build publishes a GHCR image tagged with the full commit.
 The image runs `llama-server` directly as UID 65532. Mount readable weights separately
 and pass server options after the image name. For example, from a published commit
-with the text weights in `weights/`, run
+after running `download_gguf.py`, mount both directories so the relative links in
+`weights/` can reach the downloaded files in `hf/hub/`.
 
 ```bash
-docker run --rm --gpus all -p 127.0.0.1:8080:8080 -v "$PWD/weights:/models:ro" \
+docker run --rm --gpus all -p 127.0.0.1:8080:8080 -v "$PWD/weights:/models:ro" -v "$PWD/hf/hub:/hf/hub:ro" \
   ghcr.io/chrisbennight/muse-glimmer-1.5-rtx-4090:sha-$(git rev-parse HEAD) \
   --host 0.0.0.0 -m /models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf \
   -ngl 999 -fa on -c 131072 -np 1
