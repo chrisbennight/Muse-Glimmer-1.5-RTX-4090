@@ -24,7 +24,6 @@ jobs:
           docker build --tag "$image" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
-          docker run --rm "$image" --version
           echo "IMAGE=$image" >> "$GITHUB_ENV"
       - name: Publish tested image
         if: github.event_name == 'push'

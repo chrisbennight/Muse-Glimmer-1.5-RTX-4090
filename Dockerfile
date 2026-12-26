@@ -14,4 +14,7 @@ COPY --from=build /src/llama.cpp/bin/llama-server /usr/local/bin/
 COPY --from=build /src/llama.cpp/src/LICENSE /usr/share/doc/glimmer/llama.cpp-LICENSE
 COPY LICENSE NOTICE /usr/share/doc/glimmer/
 USER 65532:65532
+# CI has no NVIDIA driver. Bind its SDK stub for this check only.
+RUN --mount=from=build,source=/usr/local/cuda/targets/x86_64-linux/lib/stubs/libcuda.so,target=/tmp/libcuda.so.1 \
+    LD_LIBRARY_PATH=/tmp:$LD_LIBRARY_PATH llama-server --version
 ENTRYPOINT ["/usr/local/bin/llama-server"]
