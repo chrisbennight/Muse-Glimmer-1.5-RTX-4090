@@ -57,7 +57,7 @@ smoke tests, and benchmark harness.
 ## Quick start
 
 ```bash
-git clone https://github.com/lucataco/Muse-Glimmer-1.5-RTX-4090 && cd Muse-Glimmer-1.5-RTX-4090
+git clone https://github.com/chrisbennight/Muse-Glimmer-1.5-RTX-4090 && cd Muse-Glimmer-1.5-RTX-4090
 
 # 1. Build optimized llama-server & llama-bench (uses native nvcc if found, else Docker CUDA 13.2)
 ./build_llama.sh
@@ -82,6 +82,24 @@ Manage the server with:
 ```bash
 ./glimmer.sh start | stop | restart | status | logs | smoke | bench [options]
 ```
+
+## Run the container
+
+Use Linux amd64 with an x86-64-v3 CPU, an RTX 4090 and the NVIDIA Container Toolkit.
+Each successful main build publishes a GHCR image tagged with the full commit.
+The image runs `llama-server` directly as UID 65532. Mount readable weights separately
+and pass server options after the image name. For example, from a published commit
+with the text weights in `weights/`, run
+
+```bash
+docker run --rm --gpus all -p 127.0.0.1:8080:8080 -v "$PWD/weights:/models:ro" \
+  ghcr.io/chrisbennight/muse-glimmer-1.5-rtx-4090:sha-$(git rev-parse HEAD) \
+  --host 0.0.0.0 -m /models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf \
+  -ngl 999 -fa on -c 131072 -np 1
+```
+
+Check `curl -f http://127.0.0.1:8080/health` after loading. The example uses only
+the main model. See `glimmer.sh` for DFlash and mixed cache arguments.
 
 ## Configuration
 

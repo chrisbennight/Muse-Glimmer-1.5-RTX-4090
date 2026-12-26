@@ -19,7 +19,7 @@ set -euo pipefail
 D="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$D"
 
-BASE="${BASE:-e922afc6e}"
+BASE="${BASE:-e922afc6eaafefa3aafe1ef5a806643171b46841}"
 CUDA_ARCH="${CUDA_ARCH:-89}"
 USE_DOCKER="${USE_DOCKER:-auto}"
 IMAGE="${IMAGE:-nvidia/cuda:13.2.1-devel-ubuntu24.04}"
@@ -47,11 +47,12 @@ if [ "$USE_DOCKER" = auto ]; then
   fi
 fi
 
+CPU_ARCH="${CPU_ARCH:-native}"
 CMAKE_ARGS=(
   -DCMAKE_BUILD_TYPE=Release
-  -DCMAKE_CXX_FLAGS="-O3 -march=native"
+  -DCMAKE_CXX_FLAGS="-O3 -march=$CPU_ARCH"
   -DGGML_CUDA=ON
-  -DGGML_NATIVE=ON
+  -DGGML_NATIVE=$([[ $CPU_ARCH == native ]] && echo ON || echo OFF)
   -DGGML_CUDA_FA_QUANTS="f16-f16;bf16-bf16;q4_0-q4_0;q8_0-q8_0;q4_1-q4_1"
   -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH"
   -DBUILD_SHARED_LIBS=OFF
