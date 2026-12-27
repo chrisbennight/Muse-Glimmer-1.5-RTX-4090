@@ -10,6 +10,7 @@ check that a large context really fits.
 Standard library only. Set API_KEY in the environment if the server requires one.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import random
@@ -61,7 +62,8 @@ def run_stream(url, model, messages, args, out, idx, barrier):
                                  headers={"Content-Type": "application/json", **auth_headers()})
     barrier.wait()
     t0 = time.perf_counter()
-    t_first = t_last = None
+    t_first = t_last = t_visible = None
+    longest_gap = 0.0
     usage, text, answer, finish = None, [], [], None
     try:
         with urllib.request.urlopen(req, timeout=args.timeout) as resp:
@@ -82,6 +84,10 @@ def run_stream(url, model, messages, args, out, idx, barrier):
                         now = time.perf_counter()
                         if t_first is None:
                             t_first = now
+                        if t_last is not None:
+                            longest_gap = max(longest_gap, now - t_last)
+                        if t_visible is None and (d.get("content") or "").strip():
+                            t_visible = now
                         t_last = now
                         text.append(piece)
                         answer.append(d.get("content") or "")
@@ -92,7 +98,68 @@ def run_stream(url, model, messages, args, out, idx, barrier):
         return
     t_end = time.perf_counter()
     out[idx] = {"t0": t0, "t_first": t_first, "t_last": t_last or t_end, "t_end": t_end,
+                "t_visible": t_visible, "longest_gap": longest_gap,
                 "usage": usage or {}, "finish": finish, "text": "".join(text), "answer": "".join(answer)}
+
+
+def branch_trial(args, model):
+    """Replay the parent and two workers from issue #2, including the return to the parent."""
+    system = "Return only the requested code or tool call."
+    records = "Read the following records.\n" + "".join(f"row {i} holds sample data.\n" for i in range(args.rows))
+    records += "Main code ORCHID. First worker code MAPLE. Second worker code LARCH."
+    history = [{"role": "system", "content": args.prefix + system},
+               {"role": "user", "content": records},
+               {"role": "user", "content": "Give the main code."}]
+    start = time.perf_counter()
+    rows = {}
+
+    def request(name, messages, expected, barrier, delay=0):
+        if delay:
+            time.sleep(delay)
+        out = [None]
+        run_stream(args.url, model, messages, args, out, 0, barrier)
+        result = out[0]
+        if "error" in result:
+            raise RuntimeError(f"{name}: {result['error']}")
+        usage = result["usage"]
+        visible = result["t_visible"]
+        rows[name] = {
+            "start_s": result["t0"] - start,
+            "stream_start_s": None if result["t_first"] is None else result["t_first"] - start,
+            "stream_end_s": None if result["t_first"] is None else result["t_last"] - start,
+            "visible_s": None if visible is None else visible - result["t0"],
+            "elapsed_s": result["t_end"] - result["t0"],
+            "max_stream_gap_s": result["longest_gap"],
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "cached_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "finish": result["finish"],
+            "correct": result["answer"].strip() == expected,
+        }
+        return {"role": "assistant", "content": result["answer"]}
+
+    first = request("initial", history, "ORCHID", threading.Barrier(1))
+    request("repeat", history, "ORCHID", threading.Barrier(1))
+    history.append(first)
+    branches = []
+    for i, role in enumerate(("main", "first worker", "second worker")):
+        prefix = history
+        if i and args.unrelated:
+            prefix = [{"role": "system", "content": f"Worker {i}. " + args.prefix + system}, *history[1:]]
+        branches.append(prefix + [{"role": "user", "content": f"Give the {role} code."}])
+
+    barrier = threading.Barrier(1 if args.stagger else 3)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = [pool.submit(request, name, branches[i], expected, barrier, i * args.stagger)
+                   for i, (name, expected) in enumerate(zip(("parent", "worker1", "worker2"),
+                                                            ("ORCHID", "MAPLE", "LARCH")))]
+        parent, _, _ = [future.result() for future in futures]
+    request("resume", branches[0] + [parent, {"role": "user", "content": "Repeat that code."}],
+            "ORCHID", threading.Barrier(1))
+    print(json.dumps({"model": model, "rows": args.rows, "stagger_s": args.stagger,
+                      "unrelated": args.unrelated, "wall_s": time.perf_counter() - start, "requests": rows}))
+    if not all(row["correct"] for row in rows.values()):
+        raise SystemExit(1)
 
 
 def main():
@@ -109,10 +176,18 @@ def main():
     ap.add_argument("--followup", action="store_true",
                     help="after each answer send a second turn on the same history, to measure prompt-cache reuse")
     ap.add_argument("--json", action="store_true", help="print one JSON line per level")
+    ap.add_argument("--branch", action="store_true", help="run the six-request branching trial and print JSON")
+    ap.add_argument("--rows", type=int, default=3500, help="synthetic records for --branch")
+    ap.add_argument("--prefix", default="", help="system prompt prefix for a fresh --branch history")
+    ap.add_argument("--stagger", type=float, default=0, help="seconds between --branch launches")
+    ap.add_argument("--unrelated", action="store_true", help="break the shared system prefix for both workers")
     args = ap.parse_args()
 
     with urllib.request.urlopen(urllib.request.Request(args.url + "/v1/models", headers=auth_headers()), timeout=10) as r:
         model = json.load(r)["data"][0]["id"]
+
+    if args.branch:
+        return branch_trial(args, model)
 
     for n in [int(x) for x in args.sessions.split(",")]:
         for rep in range(args.repeat):
@@ -159,7 +234,7 @@ def main():
                    "finish": [o["finish"] for o in ok]}
             if args.prompt_tokens:
                 row["prefill_tps"] = [round(p / t, 0) for p, t in zip(ptoks, ttft)]
-                row["recall_ok"] = [s in o["text"] for s, o in zip(secrets, ok)]
+                row["recall_ok"] = [s in o["answer"] for s, o in zip(secrets, ok)]
             if args.json:
                 print(json.dumps(row), flush=True)
             else:
