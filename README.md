@@ -189,7 +189,10 @@ python3 bench.py --branch --temperature 0 --max-tokens 512 --prefix 'Session C. 
 The trial sends an initial request and repeat, forks a parent and two workers, then
 resumes the parent. Use fresh prefixes and check initial cached tokens before calling
 a run cold. The unrelated control changes each worker's first message while keeping
-the document constant. Check start times and durations for actual overlap.
+the document constant. Compare each worker's
+`start_s` with the parent's `stream_start_s` and `stream_end_s` to check whether
+it arrived during observed generation. All three times are relative to trial start.
+`visible_s` measures latency from the individual request start.
 Visible latency excludes hidden reasoning as a first answer. Stream gaps include
 reasoning chunks. Missing usage counters are null. Wrong visible codes fail the run.
 

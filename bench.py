@@ -125,6 +125,8 @@ def branch_trial(args, model):
         visible = result["t_visible"]
         rows[name] = {
             "start_s": result["t0"] - start,
+            "stream_start_s": None if result["t_first"] is None else result["t_first"] - start,
+            "stream_end_s": None if result["t_first"] is None else result["t_last"] - start,
             "visible_s": None if visible is None else visible - result["t0"],
             "elapsed_s": result["t_end"] - result["t0"],
             "max_stream_gap_s": result["longest_gap"],
