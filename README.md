@@ -175,6 +175,24 @@ All four patches apply cleanly in order to `ggml-org/llama.cpp` @ `e922afc6e`:
 > **Note on power limits:** Benchmarks above were measured with the RTX 4090 capped at 400 W (`nvidia-smi -pl 400`).
 > Running at the stock 450–480 W power limit leaves additional headroom on 4-session runs and long prefills.
 
+### Parent and two workers
+
+Replay the synthetic history in [issue #2](https://github.com/chrisbennight/Muse-Glimmer-1.5-RTX-4090/issues/2).
+Set `API_KEY` in the environment if needed. Each command prints one JSON result.
+
+```bash
+python3 bench.py --branch --temperature 0 --max-tokens 512
+python3 bench.py --branch --temperature 0 --max-tokens 512 --prefix 'Session B. ' --stagger 0.1
+python3 bench.py --branch --temperature 0 --max-tokens 512 --prefix 'Session C. ' --unrelated
+```
+
+The trial sends an initial request and repeat, forks a parent and two workers, then
+resumes the parent. Use fresh prefixes and check initial cached tokens before calling
+a run cold. The unrelated control changes each worker's first message while keeping
+the document constant. Check start times and durations for actual overlap.
+Visible latency excludes hidden reasoning as a first answer. Stream gaps include
+reasoning chunks. Missing usage counters are null. Wrong visible codes fail the run.
+
 ## Layout
 
 ```
